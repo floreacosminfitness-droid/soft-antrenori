@@ -83,8 +83,37 @@
     if (r.error) throw r.error;
     V.row = r.data;
   }
+  // ziua din care începe planul, aleasă de antrenor (client_targets.start_on); în trecut sau gol = de azi
+  function startFrom(t) { var s = V.targets && V.targets.start_on; return s && s > t ? s : t; }
+  function startHtml() {
+    if (!V.canEdit || !V.targets) return '';
+    var t = today(), cur = (V.row && V.row.week_start) || startFrom(t);
+    return '<div class="pv-start"><label for="pvStart">Planul începe pe</label><input type="date" id="pvStart" value="' + cur + '" min="' + addDays(t, -6) + '" max="' + addDays(t, 60) + '"><button type="button" class="btn btn-ghost btn-sm" data-pv="start">Salvează</button>' +
+      (cur > t ? '<p class="muted small">Până atunci clientul vede planul ca previzualizare și își poate face cumpărăturile.</p>' : '') + '</div>';
+  }
+  async function saveStart(d) {
+    var t = today(), first = V.client.full_name.split(/\s+/)[0];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) throw new Error('Alege o dată.');
+    if (d < addDays(t, -6) || d > addDays(t, 60)) throw new Error('Alege o dată între ' + fmtDate(addDays(t, -6)) + ' și ' + fmtDate(addDays(t, 60)).replace(/\.$/, '') + '.');
+    var me = (await sb.auth.getUser()).data.user.id;
+    var u = await sb.from('client_targets').update({ start_on: d, set_by: me, updated_at: new Date().toISOString() }).eq('client_id', V.client.id).select('*').single();
+    if (u.error) throw u.error;
+    V.targets = u.data;
+    var reset = false;
+    if (V.row && V.row.week_start !== d) {
+      var cur = hydrate(V.row);
+      reset = cur.days.some(function (x) { return (x.extra && x.extra.length) || x.meals.some(function (m) { return m.status; }); });
+      var np = reset ? G.rollPlan(cur, null) : cur;
+      np.since = d;
+      var r = await sb.from('meal_plans').update({ week_start: d, plan: serialize(np), updated_at: new Date().toISOString() }).eq('id', V.row.id).select('*').single();
+      if (r.error) throw (/duplicate|unique/i.test(r.error.message) ? new Error('Există deja un plan mai vechi salvat pe ' + fmtDate(d).replace(/\.$/, '') + '. Alege altă zi.') : r.error);
+      V.row = r.data;
+    }
+    var dn = DAYS[new Date(d + 'T12:00:00Z').getUTCDay()].toLowerCase();
+    return 'Gata: planul lui ' + first + ' începe ' + (d === t ? 'de azi' : (d > t ? '' : 'din ') + dn + ', ' + fmtDate(d).replace(/\.$/, '')) + '.' + (reset ? ' Bifele de până acum s-au resetat, pentru că zilele s-au mutat.' : '') + ' Mesele rămân aceleași.';
+  }
   async function makePlan(seedN) {
-    var start = today(), seed = start + '#' + (seedN || 0), plan;
+    var start = startFrom(today()), seed = start + '#' + (seedN || 0), plan;
     if (V.menu) plan = G.menuPlan(V.content, V.menu, T0(), { seed: seed });
     else {
       var a = V.answers;
@@ -165,14 +194,15 @@
     var h = '<section class="card pv"><div class="pv-head"><h2 style="margin:0">Planul lui ' + esc(first) + '</h2>';
     if (V.state === 'loading') { el.innerHTML = h + '</div><div class="loading">Se încarcă planul…</div></section>'; return; }
     if (V.state === 'error') { el.innerHTML = h + '</div><p class="msg">' + esc(V.err) + '</p><button type="button" class="btn btn-ghost btn-sm" data-pv="retry">Încearcă din nou</button></section>'; return; }
-    if (!V.answers) { el.innerHTML = h + '</div><p class="muted small" style="margin:8px 0 0">Planul apare aici după ce ' + esc(first) + ' își completează datele și îi setezi caloriile.</p></section>'; return; }
+    if (!V.answers) { el.innerHTML = h + '</div><p class="muted small" style="margin:8px 0 12px">Planul apare aici după ce ' + esc(first) + ' își completează datele' + (V.targets ? '' : ' și îi setezi caloriile') + '.</p>' + (V.flash ? '<div class="mp-banner">' + esc(V.flash) + '</div>' : '') + startHtml() + '</section>'; return; }
     if (!V.targets) { el.innerHTML = h + '</div><p class="muted small" style="margin:8px 0 0">Setează caloriile mai sus. Planul se face imediat și îl vezi aici, exact cum îl primește ' + esc(first) + '.</p></section>'; return; }
     var p = V.plan, start = V.row.week_start, t = today();
     h += '<span class="small muted">' + (V.menu ? (V.menu.mode === 'pool' ? 'din alimentele alese de tine' : 'meniul făcut de tine') : 'meniu automat') + ' · săptămâna ' + fmtDate(start) + ' – ' + fmtDate(addDays(start, 6)) + '</span></div>';
     var since = p.since || start, age = daysBetween(since, t);
-    h += '<p class="muted small" style="margin:6px 0 12px">Exact ce vede ' + esc(first) + ' în aplicație, cu mesele bifate și înlocuirile făcute de el. Același plan din ' + fmtDate(since) + ' (' + (age < 1 ? 'de azi' : age === 1 ? 'de o zi' : 'de ' + age + ' zile') + ').</p>';
+    h += '<p class="muted small" style="margin:6px 0 12px">Exact ce vede ' + esc(first) + ' în aplicație, cu mesele bifate și înlocuirile făcute de el. ' + (age < 0 ? 'Planul începe pe ' + fmtDate(since).replace(/\.$/, '') + '.' : 'Același plan din ' + fmtDate(since) + ' (' + (age < 1 ? 'de azi' : age === 1 ? 'de o zi' : 'de ' + age + ' zile') + ').') + '</p>';
     if (V.made === 'retarget') h += '<div class="mp-banner">Caloriile s-au schimbat: mesele și alimentele au rămas aceleași, doar gramajele s-au potrivit pe ' + p.targets.kcal + ' kcal.</div>';
     if (V.flash) h += '<div class="mp-banner">' + esc(V.flash) + '</div>';
+    h += startHtml();
     if (V.made === 'new' && V.fresh) h += '<div class="mp-banner">Gata, ' + esc(first) + ' are un plan nou, cu alte mese, pe aceleași calorii.</div>';
     (p.warnings || []).forEach(function (w) { h += '<div class="mp-warn">' + esc(w) + '</div>'; });
     h += '<div class="mp-days" role="tablist">';
@@ -250,6 +280,18 @@
         return;
       }
       if (e.target.closest('[data-pv=retry]')) return refresh();
+      var sbtn = e.target.closest('[data-pv=start]');
+      if (sbtn) {
+        if (V.busy) return; V.busy = true; sbtn.disabled = true;
+        var dv = (V.el.querySelector('#pvStart') || {}).value;
+        (async function () {
+          var msg;
+          try { msg = await saveStart(dv); } catch (err) { msg = 'Nu am putut salva: ' + App.ro(err); }
+          V.busy = false; V.flash = msg; V.day = null;
+          await refresh({ keepFlash: true, quiet: true });
+        })();
+        return;
+      }
       if (e.target.closest('[data-pv=ask]')) { V.ask = true; return render(); }
       if (e.target.closest('[data-pv=cancel]')) { V.ask = false; return render(); }
       var nb = e.target.closest('[data-pv=new]');

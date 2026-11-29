@@ -70,8 +70,11 @@
       if (r.error) { MP.flash = 'Nu am putut salva ultima modificare. Verifică internetul.'; render(); }
     }, 500);
   }
+  // antrenorul poate alege ziua din care începe planul (client_targets.start_on)
+  function startFrom(t) { var s = MP.targets && MP.targets.start_on; return s && s > t ? s : t; }
   async function newPlan(start, seedN) {
     seedN = seedN || 0;
+    start = startFrom(start);
     // meniul făcut de antrenor are prioritate; altfel, meniul automat din rețete
     var plan = MP.menu ? G.menuPlan(MP.content, MP.menu, T0(), { seed: start + '#' + seedN }) : G.generate(MP.content, mpQ(start + '#' + seedN), { prepared: MP.db, targets: T0() });
     plan.seedN = seedN; plan.checked = {}; plan.since = start;
@@ -113,6 +116,11 @@
     MP.day = Math.max(0, Math.min(6, daysBetween(start, today())));
   }
   async function maintain() {
+    await maintainPlan();
+    var t = today(), w = MP.row && MP.row.week_start;
+    if (w && w > t && !MP.banner) MP.banner = 'Planul tău începe ' + DAYS[new Date(w + 'T12:00:00Z').getUTCDay()].toLowerCase() + ', ' + fmtDate(w).replace(/ \d{4}$/, '') + '. Până atunci îl poți vedea și îți poți face cumpărăturile.';
+  }
+  async function maintainPlan() {
     var t = today();
     if (!MP.row || !MP.plan || !MP.plan.days.length) { await newPlan(t); return; }
     if ((MP.plan && MP.plan.menuV || null) !== G.menuKey(MP.menu)) {

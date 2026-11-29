@@ -115,7 +115,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-colo
 
 /* ---- etapa 2: formulare, calculatorul antrenorului ---- */
 .narrow-md { max-width: 640px; }
-input[type=number], input[type=search], select {
+input[type=number], input[type=search], input[type=date], select {
   width: 100%; padding: 12px 14px; font: inherit; color: inherit;
   border: 1px solid var(--line); border-radius: 10px; background: #fff;
 }
@@ -405,4 +405,8 @@ main.narrow > .card::before, main.narrow > section.card::before { content: ""; p
 .pv-shop label { display: flex; justify-content: space-between; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); }
 .pv-shop label.done span { text-decoration: line-through; color: var(--muted); }
 .pv-shop em { font-style: normal; color: var(--muted); white-space: nowrap; }
+.pv-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; padding: 10px 12px; background: var(--soft, #f6f4ef); border-radius: 12px; }
+.pv-start label { font-weight: 600; font-size: .9rem; }
+.pv-start input[type=date] { width: auto; padding: 8px 10px; }
+.pv-start .muted { flex-basis: 100%; margin: 0; }
 .pv-new { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
