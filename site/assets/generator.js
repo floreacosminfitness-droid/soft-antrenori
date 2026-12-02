@@ -710,6 +710,151 @@
   }
   function addExtra(plan, di, entry) { var d = plan.days[di]; (d.extra = d.extra || []).push(entry); return rebalanceDay(plan, di); }
   function removeExtra(plan, di, k) { var d = plan.days[di]; (d.extra || []).splice(k, 1); return rebalanceDay(plan, di); }
+  // ---- „Am mâncat 4 jumări și o felie și jumătate de pâine” -> alimente cu grame aproximative ----
+  // greutatea unei bucăți / felii / porții, pe aliment (în grame)
+  var PORTION = {
+    ou: { buc: 55 }, ou_ochi: { buc: 60 }, ou_prepelita: { buc: 10 }, albus: { buc: 33 }, galbenus: { buc: 17 }, jumari: { buc: 10, portie: 100 },
+    paine_alba: { felie: 30, buc: 500 }, paine_int: { felie: 35, buc: 500 }, paine_seminte: { felie: 35 }, paine_secara: { felie: 35 }, bagheta: { felie: 25, buc: 250 },
+    chifla_int: { buc: 60 }, lipie_alba: { buc: 80 }, lipie_int: { buc: 60 }, pita_int: { buc: 60 }, covrig: { buc: 80 }, croissant: { buc: 60 }, wasa: { buc: 11, felie: 11 },
+    rondele_orez: { buc: 8 }, rondele_porumb: { buc: 8 }, crackers_int: { buc: 8 }, cozonac: { felie: 50 }, biscuiti: { buc: 8 }, napolitane: { buc: 10 }, gogosi: { buc: 60 },
+    banana: { buc: 120 }, mar: { buc: 180 }, para: { buc: 170 }, portocala: { buc: 180 }, mandarina: { buc: 70 }, kiwi: { buc: 75 }, piersica: { buc: 150 }, nectarina: { buc: 140 },
+    caise: { buc: 40 }, prune: { buc: 30 }, curmale: { buc: 8 }, smochine: { buc: 50 }, avocado: { buc: 150 }, grapefruit: { buc: 250 }, gutui: { buc: 250 }, rodie: { buc: 250 },
+    capsuni: { buc: 15 }, cirese: { buc: 8 }, visine: { buc: 5 }, mango: { buc: 300 }, caise_uscate: { buc: 8 }, prune_uscate: { buc: 8 },
+    mici: { buc: 50 }, sarmale: { buc: 70 }, parjoale: { buc: 80 }, ardei_umpluti: { buc: 200 }, papanasi: { buc: 150, portie: 300 }, clatite_dulceata: { buc: 80 },
+    pizza: { felie: 100, buc: 500 }, burger_fastfood: { buc: 220 }, shaorma: { buc: 450, portie: 450 }, snitel_pui: { buc: 150 }, crenvursti: { buc: 50 }, carnati_proaspeti: { buc: 100 },
+    placinta_branza: { buc: 150 }, peste_pane: { buc: 30 },
+    cascaval: { felie: 20 }, telemea: { felie: 30 }, telemea_oaie: { felie: 30 }, feta: { felie: 30 }, mozzarella: { buc: 125 }, branza_topita: { felie: 20, buc: 20 },
+    parizer: { felie: 15 }, salam_uscat: { felie: 5 }, sunca_curcan: { felie: 15 }, sunca_presata: { felie: 15 }, bacon: { felie: 10 }, slanina: { felie: 15 },
+    castravete: { buc: 200 }, rosii: { buc: 150 }, ardei: { buc: 150 }, ceapa: { buc: 100 }, morcov: { buc: 80 }, cartofi: { buc: 150 }, cartofi_fierti: { buc: 150 }, cartofi_dulci: { buc: 200 },
+    usturoi: { buc: 5 }, ridichi: { buc: 10 }, rosii_cherry: { buc: 15 }, castraveti_murati: { buc: 60 }, masline: { buc: 4 }, nuci: { buc: 5 }, migdale: { buc: 1.2 }, caju: { buc: 1.5 }, alune_padure: { buc: 1 },
+    ciorba_burta: { portie: 400 }, ciorba_fasole: { portie: 400 }, ciorba_legume: { portie: 400 }, ciorba_perisoare: { portie: 400 }, supa_pui_taitei: { portie: 400 },
+    cartofi_prajiti: { portie: 150 }, piure: { portie: 200 }, mamaliga: { portie: 250, felie: 100 }, orez_fiert: { portie: 200 }, paste_fierte: { portie: 250 }, paste_int_fierte: { portie: 250 },
+    bere: { buc: 500, pahar: 400, portie: 500 }, vin_rosu: { pahar: 150, buc: 750, portie: 150 }, vin_alb: { pahar: 150, buc: 750, portie: 150 },
+    whey: { portie: 30 }, proteina_vegetala: { portie: 30 }, inghetata: { portie: 100, buc: 70 }, ciocolata_lapte: { buc: 5, portie: 25 }, ciocolata_neagra: { buc: 5, portie: 25 }
+  };
+  // unități generale (grame); „bucată” fără greutate știută -> porția obișnuită
+  var UNIT = {
+    g: ['g', 'gr', 'grame', 'gram', 'grams'], kg: ['kg', 'kile', 'kil', 'kilogram', 'kilograme'], ml: ['ml', 'mililitri'], l: ['l', 'litru', 'litri'],
+    felie: ['felie', 'felii', 'feliuta', 'feliute', 'bucatica'], buc: ['buc', 'bucata', 'bucati', 'bucatele', 'buca'], portie: ['portie', 'portii', 'farfurie', 'farfurii', 'bol', 'boluri', 'castron', 'castroane'],
+    lingura: ['lingura', 'linguri', 'lg'], lingurita: ['lingurita', 'lingurite', 'lgt'], cana: ['cana', 'cani', 'canuta'], pahar: ['pahar', 'pahare'], mana: ['mana', 'maini', 'pumn', 'pumni'],
+    catel: ['catel', 'catei'], sticla: ['sticla', 'sticle'], doza: ['doza', 'doze'], halba: ['halba', 'halbe'], cutie: ['cutie', 'cutii', 'conserva', 'conserve'], felii: []
+  };
+  var SPOON = ['smantana_12', 'smantana_20', 'unt', 'mustar', 'ketchup', 'maioneza', 'ulei_masline', 'ulei_floarea', 'ulei_rapita', 'ulei_cocos', 'untura', 'miere', 'gem', 'zahar', 'frisca', 'pesto', 'sos_soia', 'tahini', 'unt_arahide', 'unt_migdale', 'sirop_artar', 'bulion', 'zacusca', 'hummus', 'salata_icre', 'pate_ficat', 'cacao', 'seminte_in', 'chia'];
+  function defUnit(x) {
+    var P = PORTION[x.id] || {};
+    if (SPOON.indexOf(x.id) >= 0) return 'lingura';
+    if (P.felie && /^(paine|bagheta|cozonac)/.test(x.id)) return 'felie';
+    if (P.buc || /\(1 /.test(x.name)) return 'buc';
+    if (P.portie) return 'portie';
+    if (P.felie) return 'felie';
+    return 'portie';
+  }
+  var UNIT_G = { sticla: 500, doza: 330, halba: 500, lingura: 15, lingurita: 5, cana: 240, pahar: 250, mana: 30, catel: 5, cutie: 150, felie: 30, portie: 250 };
+  var NUMW = { un: 1, o: 1, unu: 1, una: 1, doi: 2, doua: 2, trei: 3, patru: 4, cinci: 5, sase: 6, sapte: 7, opt: 8, noua: 9, zece: 10, unsprezece: 11, doisprezece: 12, douasprezece: 12, cincisprezece: 15, douazeci: 20,
+    jumatate: 0.5, jumate: 0.5, sfert: 0.25, cateva: 3, niste: 1, doar: 1 };
+  // cuvintele obișnuite -> alimentul cel mai probabil (gătit, cum se mănâncă)
+  var SYN = { paine: 'paine_alba', 'paine neagra': 'paine_int', 'paine integrala': 'paine_int', ou: 'ou', oua: 'ou', 'ou fiert': 'ou', 'oua fierte': 'ou', ochiuri: 'ou_ochi', ochi: 'ou_ochi', omleta: 'ou_ochi',
+    jumari: 'jumari', jumara: 'jumari', orez: 'orez_fiert', paste: 'paste_fierte', spaghete: 'paste_fierte', cartofi: 'cartofi_fierti', 'cartofi prajiti': 'cartofi_prajiti', pui: 'piept_pui_gatit',
+    'piept de pui': 'piept_pui_gatit', 'carne de pui': 'piept_pui_gatit', branza: 'telemea', 'branza de vaci': 'branza_vaci', iaurt: 'iaurt_natural', lapte: 'lapte_35', salam: 'salam_uscat', sunca: 'sunca_presata',
+    carnati: 'carnati_proaspeti', carnat: 'carnati_proaspeti', mere: 'mar', mar: 'mar', pere: 'para', portocale: 'portocala', banane: 'banana', ciorba: 'ciorba_legume', supa: 'supa_pui_taitei',
+    mamaliga: 'mamaliga', ton: 'ton_apa', somon: 'somon', nuci: 'nuci', ciocolata: 'ciocolata_lapte', unt: 'unt', ulei: 'ulei_floarea', smantana: 'smantana_20', ceafa: 'ceafa_porc', friptura: 'friptura_porc',
+    snitel: 'snitel_pui', bere: 'bere', beri: 'bere', vin: 'vin_rosu', 'vin rosu': 'vin_rosu', 'vin alb': 'vin_alb', burger: 'burger_fastfood', hamburger: 'burger_fastfood', rosie: 'rosii', castraveti: 'castravete', ardei: 'ardei', cafea: null, apa: null, ceai: null };
+  // combinații obișnuite cu cantitate știută: [aliment, grame pentru o bucată]
+  var COMBO = { 'cafea lapte': ['lapte_35', 50], 'cafea lapte zahar': ['lapte_35', 50], 'ceai miere': ['miere', 10], 'ceai zahar': ['zahar', 5], 'cafea zahar': ['zahar', 5] };
+  function nrm(x) { return String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ş/g, 's').replace(/ţ/g, 't'); }
+  function stem(w) { var s = w.replace(/(urile|uri|ele|ile|ii|ul|le|ei|i|e|a|u)$/, ''); return s.length >= 3 ? s : w; }
+  var STOP = { am: 1, mancat: 1, mancata: 1, baut: 1, luat: 1, de: 1, din: 1, la: 1, cu: 1, si: 1, cam: 1, aproximativ: 1, aprox: 1, vreo: 1, circa: 1, mai: 1, inca: 1, putin: 1, putina: 1, pe: 1, in: 1, al: 1, a: 1, ca: 1, mic: 1, mica: 1, mare: 1, mari: 1, mici_: 1, gustare: 1, azi: 1, dimineata: 1, seara: 1, pranz: 1 };
+  function unitOf(w) { for (var u in UNIT) if (UNIT[u].indexOf(w) >= 0) return u; return null; }
+  function foodTokens(x) { return nrm(x.name.replace(/\(.*?\)/g, ' ')).split(/[^a-z0-9]+/).filter(function (t) { return t.length > 1 && !STOP[t]; }); }
+  // cel mai bun aliment pentru cuvintele rămase; null dacă nu se potrivește nimic destul de bine
+  function bestFood(foods, words, strict) {
+    if (!words.length) return null;
+    var phrase = words.join(' ');
+    var byId = {}; foods.forEach(function (x) { byId[x.id] = x; });
+    for (var n = words.length; n >= 1; n--) for (var i = 0; i + n <= words.length; i++) {
+      var ph = words.slice(i, i + n).join(' ');
+      if (Object.prototype.hasOwnProperty.call(SYN, ph) && n === words.length) return SYN[ph] && byId[SYN[ph]] ? byId[SYN[ph]] : (SYN[ph] === null ? false : null);
+    }
+    var best = null, bestS = 0;
+    foods.forEach(function (x) {
+      var toks = foodTokens(x); if (!toks.length) return;
+      var hit = 0, used = {};
+      words.forEach(function (w) {
+        var sw = stem(w), sc = 0;
+        toks.forEach(function (t, k) { if (used[k]) return; var v = t === w ? 1 : (t.indexOf(sw) === 0 || stem(t) === sw) ? 0.85 : 0; if (v > sc) { sc = v; used.k = k; } });
+        if (sc) { hit += sc; used[used.k] = 1; }
+      });
+      if (!hit) return;
+      if (strict && (hit < words.length * 0.85 || toks.length > words.length + 1)) return;
+      var s = hit / words.length - (toks.length - Math.min(toks.length, words.length)) * 0.04 - (/uscat|crud/.test(nrm(x.name)) ? 0.15 : 0) - (x.shop ? 0.05 : 0) - (x.tier === 'o' ? 0.01 : 0);
+      if (s > bestS) { bestS = s; best = x; }
+    });
+    if (strict) return best;
+    if (best && bestS >= 0.6) return best;
+    // ultima încercare: un singur cuvânt-cheie din sinonime
+    for (var j = 0; j < words.length; j++) if (SYN[words[j]] && byId[SYN[words[j]]]) return byId[SYN[words[j]]];
+    return best && bestS >= 0.45 ? best : null;
+  }
+  function unitWeight(x, unit) {
+    var P = PORTION[x.id] || {};
+    if (P[unit]) return { g: P[unit], sure: true };
+    var m = /\(1 (\w+)[^≈]*≈ ?([\d.,]+) ?g\)/.exec(x.name);
+    if (m && (unit === 'buc' || unit === 'felie')) return { g: +m[2].replace(',', '.'), sure: true };
+    if (unit === 'buc') { if (P.felie) return { g: P.felie, sure: false }; if (P.portie) return { g: P.portie, sure: false }; return { g: 100, sure: false }; }
+    if (unit === 'felie') return { g: P.buc && P.buc < 60 ? P.buc : 30, sure: false };
+    if (unit === 'portie') return { g: P.portie || (/^(Mâncăruri)/.test(x.cat) ? 300 : 200), sure: !!P.portie || x.cat === 'Mâncăruri românești' };
+    return { g: UNIT_G[unit] || 100, sure: !!UNIT_G[unit] };
+  }
+  // text liber -> { items: [intrare ca foodEntry + qty/unit/text], unknown: [bucăți nerecunoscute] }
+  function parseEaten(foods, text) {
+    var t = ' ' + nrm(text).replace(/(\d),(\d)/g, '$1.$2') + ' ';
+    t = t.replace(/\b(\d+)\s*\/\s*(\d+)\b/g, function (a, x, y) { return String(+x / +y); })
+      .replace(/\bsi (o )?jumatate\b|\bsi jumate\b/g, ' plushalf ').replace(/\bjumatate de\b/g, ' 0.5 ')
+      .replace(/(\d)(g|gr|kg|ml)\b/g, '$1 $2');
+    var big = t.split(/[,;+\n]| plus | apoi | iar |\. /).map(function (s) { return s.trim(); }).filter(Boolean);
+    // „si” / „cu” despart alimentele, dar nu și numele de preparate („mămăligă cu brânză și smântână”)
+    var merged = [], out = { items: [], unknown: [] };
+    var byId = {}; foods.forEach(function (x) { byId[x.id] = x; });
+    big = big.filter(function (chunk) {
+      var key = chunk.split(/\s+/).filter(function (w) { return !STOP[w] && NUMW[w] == null && !/^[\d.]+$/.test(w) && !unitOf(w); }).join(' ');
+      var cb = COMBO[key];
+      if (!cb || !byId[cb[0]]) return true;
+      var n = /(\d+(\.\d+)?)/.exec(chunk), q = n ? +n[1] : 1, e = foodEntry(byId[cb[0]], Math.round(q * cb[1]), 'text');
+      e.qty = q; e.text = chunk; e.sure = false; out.items.push(e);
+      return false;
+    });
+    big.forEach(function (chunk) {
+      if (/ (si|cu) /.test(' ' + chunk + ' ')) {
+        var cw = chunk.split(/\s+/).filter(function (w) { return !STOP[w] && !unitOf(w) && NUMW[w] == null && !/^[\d.]+$/.test(w) && w !== 'plushalf'; });
+        var whole = cw.length > 1 && bestFood(foods, cw, true);
+        if (whole) { merged.push(chunk); return; }
+        chunk.split(/ si | cu /).forEach(function (s) { if (s.trim()) merged.push(s.trim()); });
+      } else merged.push(chunk);
+    });
+    merged.forEach(function (seg) {
+      var ws = seg.split(/\s+/), qty = null, unit = null, words = [];
+      ws.forEach(function (w) {
+        if (w === 'plushalf') { qty = (qty == null ? 1 : qty) + 0.5; return; }
+        if (/^\d+(\.\d+)?$/.test(w)) { if (qty == null) qty = parseFloat(w); return; }
+        if (NUMW[w] != null && !(w === 'o' && qty != null)) { if (w === 'jumatate' || w === 'jumate') qty = qty == null ? 0.5 : qty + 0.5; else if (qty == null) qty = NUMW[w]; return; }
+        var u = unitOf(w); if (u && !unit) { unit = u; return; }
+        if (STOP[w] || w.length < 2) return;
+        words.push(w);
+      });
+      if (!words.length) return;
+      var x = bestFood(foods, words);
+      if (x === false) return; // apă, cafea simplă, ceai: fără calorii de numărat
+      if (!x) { out.unknown.push(seg.replace(/plushalf/g, 'și jumătate')); return; }
+      var q = qty == null ? 1 : qty, g, sure = true;
+      if (unit === 'g' || unit === 'ml') g = q;
+      else if (unit === 'kg' || unit === 'l') g = q * 1000;
+      else { var uw = unitWeight(x, unit || defUnit(x)); g = q * uw.g; sure = uw.sure; }
+      g = Math.max(1, Math.round(g));
+      var e = foodEntry(x, g, 'text'); e.qty = q; e.unit = unit; e.text = seg.replace(/plushalf/g, 'și jumătate').replace(/^(am )?(mai )?(mancat|baut|luat)\s+/, ''); e.sure = sure && qty != null;
+      out.items.push(e);
+    });
+    return out;
+  }
   // cauta in baza de alimente (pentru „am mancat altceva”)
   // opts.shop = 'lidl': doar produsele din magazinul acela (fără text: toată lista magazinului)
   function searchFoods(data, text, n, opts) {
@@ -989,6 +1134,6 @@
     mealAlternatives: mealAlternatives, replaceMeal: replaceMeal, excludeFood: excludeFood,
     refreshPlan: refreshPlan, recomputeMeal: recomputeMeal,
     MIN_MEAL: MIN_MEAL, foodEntry: foodEntry, manualEntry: manualEntry, eatenOf: eatenOf, rebalanceDay: rebalanceDay,
-    per100Entry: per100Entry, markMeal: markMeal, roleOf: role, fitItems: fitItems, itemsMacros: itemsMacros, menuFood: menuFood, menuSlots: menuSlots, menuMealTargets: menuMealTargets, menuRecipes: menuRecipes, menuKey: menuKey, menuPlan: menuPlan, retargetPlan: retargetPlan, rollPlan: rollPlan, poolPlan: poolPlan, poolKind: poolKind, POOL_KINDS: POOL_KINDS, poolFor: poolFor, autoName: autoName, addExtra: addExtra, removeExtra: removeExtra, searchFoods: searchFoods };
+    per100Entry: per100Entry, markMeal: markMeal, roleOf: role, fitItems: fitItems, itemsMacros: itemsMacros, menuFood: menuFood, menuSlots: menuSlots, menuMealTargets: menuMealTargets, menuRecipes: menuRecipes, menuKey: menuKey, menuPlan: menuPlan, retargetPlan: retargetPlan, rollPlan: rollPlan, poolPlan: poolPlan, poolKind: poolKind, POOL_KINDS: POOL_KINDS, poolFor: poolFor, autoName: autoName, addExtra: addExtra, removeExtra: removeExtra, searchFoods: searchFoods, parseEaten: parseEaten };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.CosfitGen = api;
 })(this);

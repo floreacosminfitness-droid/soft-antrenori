@@ -88,6 +88,8 @@
 .mp-row .field { margin: 0; flex: 1; min-width: 90px; }
 .mp-row .field.wide { flex-basis: 100%; }
 .mp-list { list-style: none; padding: 0; margin: 8px 0; font-size: .9rem; }
+.mp-list .mp-g { width: 64px; padding: 3px 6px; font-size: .9rem; border-radius: 8px; display: inline-block; }
+.mp-list em { color: var(--muted); font-style: normal; font-size: .82rem; }
 .mp-list li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .mp-prod { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
 .mp-prod b { display: block; margin-bottom: 4px; }

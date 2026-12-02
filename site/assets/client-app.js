@@ -332,8 +332,13 @@
   function logHtml(kind) {
     var L = MP.log, tot = entriesTotal(L.draft);
     var h = '<div class="mp-box mp-log"><p>' + (kind === 'extra' ? 'Ce ai mâncat în plus față de plan?' : 'Ce ai mâncat în loc de masa din plan?') + '</p>' +
-      seg('logmode', [['db', 'Caut un aliment'], ['bar', 'Cod de bare'], ['man', 'Scriu valorile']], L.mode);
-    if (L.mode === 'db') {
+      seg('logmode', [['txt', 'Scriu ce am mâncat'], ['db', 'Caut un aliment'], ['bar', 'Cod de bare'], ['man', 'Scriu valorile']], L.mode);
+    if (L.mode === 'txt') {
+      h += '<div class="field"><label for="mpTx">Scrie cum ai spune unui prieten</label><textarea id="mpTx" rows="2" placeholder="ex.: 4 jumări și o felie și jumătate de pâine">' + esc(L.tx || '') + '</textarea></div>' +
+        '<div class="mp-row"><button type="button" class="btn btn-sm" data-logparse="1">Calculează</button></div>' +
+        (L.txMsg ? '<p class="hint' + (L.txMsg.err ? ' err' : '') + '" role="status">' + esc(L.txMsg.t) + '</p>' : '') +
+        (L.draft.length ? '' : '<p class="hint">Calculez aproximativ: o felie de pâine ≈ 30–35 g, un ou ≈ 55 g, o jumară ≈ 10 g, o lingură ≈ 15 g. Poți corecta gramele după.</p>');
+    } else if (L.mode === 'db') {
       h += '<div class="field"><label for="mpLq">Aliment sau preparat</label><input id="mpLq" type="search" autocomplete="off" placeholder="ex.: sarmale, mici, pizza, ciorbă" value="' + esc(L.q) + '"></div><div class="mp-res" id="mpLres">' + resultsHtml() + '</div>';
       if (L.pick) h += '<div class="mp-row"><div class="field wide"><label>Ales: ' + esc(fname(L.pick)) + ' <span class="muted">(' + R(MP.food[L.pick].kcal) + ' kcal la 100 g)</span></label></div><div class="field"><label for="mpLg">Grame</label><input id="mpLg" type="number" inputmode="numeric" min="1" max="3000" value="' + L.g + '"></div><button type="button" class="btn btn-sm" data-logadd="db">Adaugă</button></div>';
     } else if (L.mode === 'bar') {
@@ -344,7 +349,7 @@
         '<p class="hint">Dacă știi doar caloriile, le împart ca la o masă obișnuită (25% proteine, 45% carbohidrați, 30% grăsimi).</p><div class="mp-row"><button type="button" class="btn btn-sm" data-logadd="man">Adaugă</button></div>';
     }
     h += '<p class="msg" id="mpLerr" role="alert" hidden></p>';
-    if (L.draft.length) h += '<ul class="mp-list">' + L.draft.map(function (e, k) { return '<li><span>' + esc(e.name) + (e.g ? ' · ' + R(e.g) + ' g' : '') + (e.estimated ? ' <em>(macro estimate)</em>' : '') + '</span><span>' + R(e.kcal) + ' kcal <button type="button" class="linkbtn" data-logdel="' + k + '" aria-label="Scoate ' + esc(e.name) + '">×</button></span></li>'; }).join('') + '</ul>' +
+    if (L.draft.length) h += '<ul class="mp-list">' + L.draft.map(function (e, k) { return '<li><span>' + esc(e.name) + (e.id && MP.food[e.id] ? ' · <input class="mp-g" type="number" inputmode="numeric" min="1" max="3000" data-logg="' + k + '" value="' + R(e.g) + '" aria-label="Grame ' + esc(e.name) + '"> g' : (e.g ? ' · ' + R(e.g) + ' g' : '')) + (e.text ? ' <em>(„' + esc(e.text) + '”' + (e.sure ? '' : ', estimat') + ')</em>' : '') + (e.estimated ? ' <em>(macro estimate)</em>' : '') + '</span><span>' + R(e.kcal) + ' kcal <button type="button" class="linkbtn" data-logdel="' + k + '" aria-label="Scoate ' + esc(e.name) + '">×</button></span></li>'; }).join('') + '</ul>' +
       '<div class="mp-row" style="justify-content:space-between;align-items:center"><span class="hint" style="margin:0">Total: ' + R(tot.kcal) + ' kcal · ' + R(tot.p) + ' P · ' + R(tot.c) + ' C · ' + R(tot.f) + ' G</span><button type="button" class="btn btn-sm" data-logsave="1">Salvează</button></div>';
     return h + '<div class="mp-tools"><button type="button" class="muted" data-mp="close">Renunță</button></div></div>';
   }
@@ -549,12 +554,23 @@
       var ub = t.closest('[data-undo]'); if (ub) return dayDone(G.markMeal(MP.plan, di, +ub.getAttribute('data-undo'), null));
       var xd = t.closest('[data-xdel]'); if (xd) return dayDone(G.removeExtra(MP.plan, di, +xd.getAttribute('data-xdel')));
       var ob = t.closest('[data-other]');
-      if (ob) { MP.open = { t: 'other', mi: +ob.getAttribute('data-other') }; MP.log = { mode: 'db', q: '', pick: null, g: 250, draft: [] }; render(); setTimeout(function () { var i = $('mpLq'); if (i) i.focus(); }); return; }
-      if (t.closest('[data-extra]')) { MP.open = { t: 'extra' }; MP.log = { mode: 'db', q: '', pick: null, g: 100, draft: [] }; render(); setTimeout(function () { var i = $('mpLq'); if (i) i.focus(); }); return; }
+      if (ob) { MP.open = { t: 'other', mi: +ob.getAttribute('data-other') }; MP.log = { mode: 'txt', q: '', pick: null, g: 250, draft: [] }; render(); setTimeout(function () { var i = $('mpTx'); if (i) i.focus(); }); return; }
+      if (t.closest('[data-extra]')) { MP.open = { t: 'extra' }; MP.log = { mode: 'txt', q: '', pick: null, g: 100, draft: [] }; render(); setTimeout(function () { var i = $('mpTx'); if (i) i.focus(); }); return; }
       var lp = t.closest('[data-logpick]'); if (lp) { MP.log.pick = lp.getAttribute('data-logpick'); render(); setTimeout(function () { var g = $('mpLg'); if (g) { g.focus(); g.select(); } }); return; }
       if (t.closest('[data-scan]')) return startCamera();
       if (t.closest('[data-scanstop]')) { stopCamera(); MP.log.scanning = false; return render(); }
       if (t.closest('[data-lookup]')) { var cd = ($('mpCode').value || '').replace(/\D/g, ''); if (cd) gotCode(cd); else { MP.log.msg = { t: 'Scrie cifrele de sub codul de bare.', err: true }; render(); } return; }
+      if (t.closest('[data-logparse]')) {
+        var Lx = MP.log, txt = (($('mpTx') || {}).value || '').trim();
+        if (!txt) { Lx.txMsg = { t: 'Scrie ce ai mâncat, de exemplu: 2 ouă și o felie de pâine.', err: true }; return render(); }
+        var pr = G.parseEaten(Object.keys(MP.food).map(function (k) { return MP.food[k]; }), txt);
+        pr.items.forEach(function (x) { Lx.draft.push(x); });
+        Lx.tx = pr.unknown.length ? pr.unknown.join(', ') : '';
+        Lx.txMsg = pr.unknown.length
+          ? { t: (pr.items.length ? 'Am adăugat ce am recunoscut. ' : '') + 'Nu am găsit: „' + pr.unknown.join('”, „') + '”. Scrie-l altfel, caută-l la „Caut un aliment” sau scrie valorile.', err: !pr.items.length }
+          : (pr.items.length ? { t: 'Verifică gramele: le-am estimat din ce ai scris. Le poți corecta mai jos, apoi apasă Salvează.' } : { t: 'Apa, cafeaua și ceaiul simple nu au calorii de numărat.' });
+        render(); setTimeout(function () { var tx = $('mpTx'); if (tx && Lx.tx) tx.focus(); }); return;
+      }
       var la = t.closest('[data-logadd]');
       if (la) {
         var er = $('mpLerr'), kind = la.getAttribute('data-logadd'), L = MP.log, g;
@@ -639,12 +655,19 @@
     });
     out.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter') return;
+      if (e.target.id === 'mpTx' && !e.shiftKey) { e.preventDefault(); var pb = document.querySelector('[data-logparse]'); if (pb) pb.click(); return; }
       if (e.target.id === 'mpCode') { e.preventDefault(); var lb = document.querySelector('[data-lookup]'); if (lb) lb.click(); return; }
       if (e.target.id === 'mpWkg') { e.preventDefault(); var wb = document.querySelector('[data-w]'); if (wb) wb.click(); return; }
       if (['mpLg', 'mpBg', 'mpPn', 'mpPk', 'mpPp', 'mpPc', 'mpPf', 'mpPg', 'mpMn', 'mpMk', 'mpMp', 'mpMc', 'mpMf'].indexOf(e.target.id) >= 0) { e.preventDefault(); var ab2 = document.querySelector('[data-logadd]'); if (ab2) ab2.click(); }
     });
     out.addEventListener('change', function (e) {
       if (e.target.id === 'mpScanImg' && e.target.files && e.target.files[0]) return decodeFile(e.target.files[0]);
+      var lg = e.target.closest('[data-logg]');
+      if (lg) {
+        var k = +lg.getAttribute('data-logg'), old = MP.log.draft[k], gv = num(lg.value);
+        if (old && gv > 0 && gv <= 3000) { var ne = G.foodEntry(MP.food[old.id], gv, old.source); ne.text = old.text; ne.sure = true; MP.log.draft[k] = ne; }
+        return render();
+      }
       var c = e.target.closest('[data-chk]'); if (!c) return;
       var id = c.getAttribute('data-chk');
       if (c.checked) MP.plan.checked[id] = true; else delete MP.plan.checked[id];
