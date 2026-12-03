@@ -25,7 +25,7 @@
 
   var MP = { content: null, db: null, food: {}, recipe: {}, profile: null, targets: null, row: null, plan: null, day: 0, open: null, flash: '', banner: '', edit: false, alts: [], weights: [], trainer: null, me: null, menu: null, water: {}, waterErr: false };
   function fname(id) { return (MP.food[id] ? MP.food[id].name : id).replace(/ \(1 .*?\)$/, ''); }
-  function mpQ(seed) { var a = MP.profile.answers; return Object.assign({}, a, { exclude: (a.exclude || []).slice(), seed: seed }); }
+  function mpQ(seed) { var a = MP.profile.answers; return Object.assign({}, a, { exclude: (a.exclude || []).slice(), seed: seed, simple: !!(MP.targets && MP.targets.simple) }); }
   function T0() { var t = MP.targets; return { kcal: t.kcal, p: t.p, c: t.c, f: t.f }; }
   function sameTargets(a, b) { return a && b && a.kcal === b.kcal && a.p === b.p && a.c === b.c && a.f === b.f; }
 

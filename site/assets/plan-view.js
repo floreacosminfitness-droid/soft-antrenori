@@ -89,7 +89,8 @@
     if (!V.canEdit || !V.targets) return '';
     var t = today(), cur = (V.row && V.row.week_start) || startFrom(t);
     return '<div class="pv-start"><label for="pvStart">Planul începe pe</label><input type="date" id="pvStart" value="' + cur + '" min="' + addDays(t, -6) + '" max="' + addDays(t, 60) + '"><button type="button" class="btn btn-ghost btn-sm" data-pv="start">Salvează</button>' +
-      (cur > t ? '<p class="muted small">Până atunci clientul vede planul ca previzualizare și își poate face cumpărăturile.</p>' : '') + '</div>';
+      (cur > t ? '<p class="muted small">Până atunci clientul vede planul ca previzualizare și își poate face cumpărăturile.</p>' : '') + '</div>' +
+      (V.menu ? '' : '<label class="pv-simple"><input type="checkbox" data-pv="simple"' + (V.targets.simple ? ' checked' : '') + '><span><b>Rețete simple</b><small>Cel mult 4 ingrediente pe rețetă (uleiul și condimentele nu se numără). Se aplică la planul nou și la „Schimbă doar masa asta”.</small></span></label>');
   }
   async function saveStart(d) {
     var t = today(), first = V.client.full_name.split(/\s+/)[0];
@@ -119,7 +120,7 @@
       var a = V.answers;
       var avoid = [];
       if (seedN && V.row && V.row.plan && V.row.plan.days) V.row.plan.days.forEach(function (d) { d.meals.forEach(function (m) { if (avoid.indexOf(m.rid) < 0) avoid.push(m.rid); }); });
-      plan = G.generate(V.content, Object.assign({}, a, { exclude: (a.exclude || []).slice(), seed: seed }), { prepared: V.db, targets: T0(), avoid: avoid });
+      plan = G.generate(V.content, Object.assign({}, a, { exclude: (a.exclude || []).slice(), seed: seed, simple: !!V.targets.simple }), { prepared: V.db, targets: T0(), avoid: avoid });
     }
     plan.seedN = seedN || 0; plan.checked = {}; plan.since = start;
     await saveRow(start, plan);
@@ -176,7 +177,7 @@
   function openAlts(mi) {
     var a = V.answers;
     V.alt = mi;
-    V.alts = G.mealAlternatives(V.content, V.plan, V.day, mi, Object.assign({}, a, { exclude: (a.exclude || []).slice() }), { prepared: V.db, n: 5 });
+    V.alts = G.mealAlternatives(V.content, V.plan, V.day, mi, Object.assign({}, a, { exclude: (a.exclude || []).slice(), simple: !!(V.targets && V.targets.simple) }), { prepared: V.db, n: 5 });
   }
   async function pickAlt(k) {
     var d = V.plan.days[V.day], old = d.meals[V.alt], nw = V.alts[k];
@@ -280,6 +281,22 @@
         return;
       }
       if (e.target.closest('[data-pv=retry]')) return refresh();
+      var sc = e.target.closest('input[data-pv=simple]');
+      if (sc) {
+        if (V.busy) { e.preventDefault(); return; }
+        V.busy = true; var on = sc.checked;
+        (async function () {
+          try {
+            var me = (await sb.auth.getUser()).data.user.id;
+            var u = await sb.from('client_targets').update({ simple: on, set_by: me, updated_at: new Date().toISOString() }).eq('client_id', V.client.id).select('*').single();
+            if (u.error) throw u.error;
+            V.targets = u.data;
+            V.flash = on ? 'Rețete simple: activat. Planul de acum rămâne la fel; apasă „Fă un plan nou, cu alte mese” de mai jos ca să primească doar rețete simple.' : 'Rețete simple: dezactivat. Se aplică de la următorul plan nou.';
+          } catch (err) { V.flash = 'Nu am putut salva: ' + App.ro(err); }
+          V.busy = false; render();
+        })();
+        return;
+      }
       var sbtn = e.target.closest('[data-pv=start]');
       if (sbtn) {
         if (V.busy) return; V.busy = true; sbtn.disabled = true;

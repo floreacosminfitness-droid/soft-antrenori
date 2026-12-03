@@ -152,8 +152,16 @@
     return { recipe: rec.r, src: rec.src, items: items, macros: m, err: f.err };
   }
 
-  function allowed(rec, q) {
+  // „Rețete simple”: cel mult 4 ingrediente; uleiul, sosurile mici, lămâia, usturoiul, verdețurile și mierea nu se numără
+  var MINOR_ING = ['ulei_masline', 'ulei_floarea', 'ulei_rapita', 'ulei_cocos', 'sos_soia', 'lamaie', 'mustar', 'usturoi', 'patrunjel', 'marar', 'ceapa_verde', 'miere'];
+  var SIMPLE_MAX = 4;
+  function coreCount(rec) {
+    if (rec._core == null) rec._core = rec.ing.filter(function (i) { return MINOR_ING.indexOf(i.id) < 0; }).length;
+    return rec._core;
+  }
+  function allowed(rec, q, loose) {
     var r = rec.r;
+    if (q.simple && !loose && coreCount(rec) > SIMPLE_MAX) return false;
     if (q.diet === 'vegetarian' && !r.veg) return false;
     if (q.diet === 'fara_lactoza' && !r.lf) return false;
     if (q.diet === 'vegetarian_fara_lactoza' && !(r.veg && r.lf)) return false;
@@ -176,6 +184,13 @@
     var pool = db.recipes.filter(function (rec) { return allowed(rec, q); });
     var byMeal = { md: [], pc: [], g: [] };
     pool.forEach(function (rec) { byMeal[rec.r.meal].push(rec); });
+    // rețete simple, dar prea puține (multe restricții): completăm cu cele mai simple dintre celelalte
+    if (q.simple) ['md', 'pc', 'g'].forEach(function (k) {
+      if (byMeal[k].length >= 10) return;
+      db.recipes.filter(function (rec) { return rec.r.meal === k && byMeal[k].indexOf(rec) < 0 && allowed(rec, q, true); })
+        .sort(function (a, b) { return coreCount(a) - coreCount(b); }).slice(0, 10 - byMeal[k].length)
+        .forEach(function (rec) { byMeal[k].push(rec); pool.push(rec); });
+    });
     var lastUsed = {}; // reteta -> ziua
     var days = [];
     var warnings = [];
@@ -596,6 +611,7 @@
     plan.days.forEach(function (d, k) { if (Math.abs(k - di) < CONFIG.noRepeatDays) d.meals.forEach(function (x) { near[x.recipe.id] = 1; }); });
     var cands = db.recipes.filter(function (rec) { return rec.r.meal === m.type && !near[rec.r.id] && allowed(rec, q); });
     if (cands.length < 3) cands = db.recipes.filter(function (rec) { return rec.r.meal === m.type && !day.meals.some(function (x) { return x.recipe.id === rec.r.id; }) && allowed(rec, q); });
+    if (cands.length < 3 && q.simple) cands = db.recipes.filter(function (rec) { return rec.r.meal === m.type && !day.meals.some(function (x) { return x.recipe.id === rec.r.id; }) && allowed(rec, q, true); }).sort(function (a, b) { return coreCount(a) - coreCount(b); });
     var scored = cands.map(function (rec) { var b = buildMeal(rec, T); b.slot = m.slot; b.type = m.type; b.target = T; return b; });
     scored.sort(function (a, b) { return a.err - b.err; });
     return scored.slice(0, opts.n || 3);

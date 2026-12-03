@@ -409,4 +409,8 @@ main.narrow > .card::before, main.narrow > section.card::before { content: ""; p
 .pv-start label { font-weight: 600; font-size: .9rem; }
 .pv-start input[type=date] { width: auto; padding: 8px 10px; }
 .pv-start .muted { flex-basis: 100%; margin: 0; }
+.pv-simple { display: flex; gap: 10px; align-items: flex-start; margin: -4px 0 12px; padding: 10px 12px; background: var(--soft, #f6f4ef); border-radius: 12px; cursor: pointer; }
+.pv-simple input { width: 18px; height: 18px; margin-top: 2px; flex: none; accent-color: var(--accent); }
+.pv-simple b { display: block; font-size: .9rem; }
+.pv-simple small { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; }
 .pv-new { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
