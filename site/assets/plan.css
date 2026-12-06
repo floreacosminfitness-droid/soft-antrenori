@@ -16,6 +16,8 @@
 
 .mp-seg { display: flex; flex-wrap: wrap; gap: 6px; }
 .mp-seg button { border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 8px 14px; font: inherit; font-size: .9rem; cursor: pointer; color: var(--ink); }
+.mp-weeks, .pv-weeks { margin: 0 0 12px; }
+.mp-weeks button, .pv-weeks button { flex: 1 1 auto; }
 .mp-seg button.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 .mp-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }

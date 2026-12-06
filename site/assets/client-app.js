@@ -74,6 +74,7 @@
   function startFrom(t) { var s = MP.targets && MP.targets.start_on; return s && s > t ? s : t; }
   async function newPlan(start, seedN) {
     seedN = seedN || 0;
+    if (MP.view === 'next') setView('cur');
     start = startFrom(start);
     // meniul făcut de antrenor are prioritate; altfel, meniul automat din rețete
     var plan = MP.menu ? G.menuPlan(MP.content, MP.menu, T0(), { seed: start + '#' + seedN }) : G.generate(MP.content, mpQ(start + '#' + seedN), { prepared: MP.db, targets: T0() });
@@ -82,6 +83,39 @@
     if (r.error) throw r.error;
     MP.row = r.data; MP.plan = hydrate(r.data);
     MP.day = Math.max(0, Math.min(6, daysBetween(start, today())));
+    if (MP.nextRow) await putNext(G.rollPlan(MP.plan, null)); // săptămâna viitoare pregătită se mută după planul nou
+  }
+
+  // ---------- săptămâna viitoare (pregătită de antrenor din timp) ----------
+  function pickRows(rows, t) {
+    rows = rows.slice().sort(function (a, b) { return a.week_start < b.week_start ? -1 : 1; });
+    var cur = null, next = null;
+    rows.forEach(function (r) { if (r.week_start <= t) cur = r; });
+    if (!cur) cur = rows[0] || null;
+    if (cur) rows.forEach(function (r) { if (!next && r.week_start > cur.week_start) next = r; });
+    return { cur: cur, next: next };
+  }
+  function nextStart() { return addDays(MP.row.week_start, 7); }
+  async function putNext(plan) {
+    var r = await sb.from('meal_plans').update({ week_start: nextStart(), targets: plan.targets, plan: serialize(plan), updated_at: new Date().toISOString() }).eq('id', MP.nextRow.id).select('*').single();
+    if (r.error) throw r.error;
+    MP.nextRow = r.data;
+  }
+  // săptămâna viitoare rămâne pe meniul și caloriile de acum, imediat după săptămâna în curs
+  async function syncNext() {
+    if (!MP.nextRow || !MP.row) return;
+    var nx = MP.nextRow;
+    if (((nx.plan && nx.plan.menuV) || null) !== G.menuKey(MP.menu)) return putNext(G.rollPlan(MP.plan, null));
+    if (nx.week_start !== nextStart() || !sameTargets(nx.targets, MP.targets)) {
+      var np = sameTargets(nx.targets, MP.targets) ? hydrate(nx) : G.retargetPlan(hydrate(nx), T0());
+      await putNext(np);
+    }
+  }
+  function setView(v) {
+    if (v === MP.view || (v === 'next' && !MP.nextRow)) return;
+    if (v === 'next') { MP.stash = { row: MP.row, plan: MP.plan }; MP.row = MP.nextRow; MP.plan = hydrate(MP.nextRow); MP.day = 'shop'; }
+    else { MP.nextRow = MP.row; MP.row = MP.stash.row; MP.plan = MP.stash.plan; MP.stash = null; MP.day = Math.max(0, Math.min(6, daysBetween(MP.row.week_start, today()))); }
+    MP.view = v; MP.open = null; MP.alts = null;
   }
 
   // ---------- la 2 săptămâni: propunere de ajustare pentru antrenor ----------
@@ -170,11 +204,14 @@
         Object.keys(MP.menu.foods || {}).forEach(function (k) { MP.food[k] = MP.menu.foods[k]; });
       }
       if (MP.profile && MP.targets) {
-        var pl = await sb.from('meal_plans').select('*').order('week_start', { ascending: false }).limit(1);
+        var pl = await sb.from('meal_plans').select('*').order('week_start', { ascending: false }).limit(4);
         if (pl.error) throw pl.error;
-        MP.row = (pl.data && pl.data[0]) || null;
+        var pr = pickRows(pl.data || [], today());
+        MP.view = 'cur'; MP.stash = null;
+        MP.row = pr.cur; MP.nextRow = pr.next;
         if (MP.row) MP.plan = hydrate(MP.row);
         await maintain();
+        try { await syncNext(); } catch (e2) { /* săptămâna viitoare se aranjează data viitoare */ }
         await checkAdjust();
       }
     } catch (e) {
@@ -497,7 +534,11 @@
     var h = '<div class="mp-tiles"><div class="mp-tile t-kcal"><b>' + T.kcal + '</b><span>kcal pe zi</span></div><div class="mp-tile t-p"><b>' + T.p + ' g</b><span>proteine</span></div><div class="mp-tile t-c"><b>' + T.c + ' g</b><span>carbohidrați</span></div><div class="mp-tile t-f"><b>' + T.f + ' g</b><span>grăsimi</span></div></div>';
     var LOCK = !!(MP.menu && MP.menu.locked);
     h += '<p class="hint">' + (MP.menu ? (POOL() ? 'Alimentele, caloriile și macro-urile sunt stabilite de ' + esc(MP.trainer.display_name) + '. Mesele se schimbă de la o zi la alta, doar din alimentele alese de ' + esc(MP.trainer.display_name) + '.' : 'Meniul, caloriile și macro-urile sunt stabilite de ' + esc(MP.trainer.display_name) + '. Meniul e același în fiecare zi.') : 'Caloriile și macro-urile sunt stabilite de ' + esc(MP.trainer.display_name) + '. Planul rămâne același de la o săptămână la alta; dacă vrei mese noi, cere-i lui ' + esc(MP.trainer.display_name) + '.') + '</p>';
-    if (MP.banner) h += '<div class="mp-banner">' + esc(MP.banner) + '</div>';
+    var NV = MP.view === 'next';
+    if (MP.nextRow || NV) h += '<div class="mp-seg mp-weeks" role="tablist"><button type="button" data-week="cur" class="' + (NV ? '' : 'is-on') + '">Săptămâna asta</button><button type="button" data-week="next" class="' + (NV ? 'is-on' : '') + '">Săptămâna viitoare · ' + fmtDate(NV ? MP.row.week_start : MP.nextRow.week_start).replace(/ \d{4}$/, '') + '</button></div>';
+    if (NV) h += '<div class="mp-banner">Planul de săptămâna viitoare începe ' + DAYS[new Date(MP.row.week_start + 'T12:00:00Z').getUTCDay()].toLowerCase() + ', ' + fmtDate(MP.row.week_start).replace(/ \d{4}$/, '').replace(/\.$/, '') + '. Lista de cumpărături e gata, ca să-ți faci cumpărăturile din timp.</div>';
+    else if (MP.nextRow && !MP.nextSeen) h += '<div class="mp-banner">' + esc(MP.trainer.display_name) + ' ți-a pregătit deja planul de săptămâna viitoare. Apasă „Săptămâna viitoare” ca să vezi lista de cumpărături.</div>';
+    if (MP.banner && !NV) h += '<div class="mp-banner">' + esc(MP.banner) + '</div>';
     (p.warnings || []).forEach(function (w) { h += '<div class="mp-warn">' + esc(w) + '</div>'; });
     if (MP.flash) { h += '<div class="mp-banner">' + esc(MP.flash) + '</div>'; MP.flash = ''; }
     h += '<div class="mp-days" role="tablist">';
@@ -616,6 +657,8 @@
           MP.open = null; return render();
         }
       }
+      var wk = t.closest('[data-week]');
+      if (wk) { stopCamera(); setView(wk.getAttribute('data-week')); MP.nextSeen = true; window.scrollTo(0, 0); return render(); }
       var dy = t.closest('[data-day]');
       if (dy) { stopCamera(); var vv = dy.getAttribute('data-day'); MP.day = vv === 'shop' ? 'shop' : +vv; MP.open = null; return render(); }
       var ib = t.closest('[data-ing]');

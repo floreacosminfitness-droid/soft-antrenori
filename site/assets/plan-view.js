@@ -57,7 +57,7 @@
       sb.from('meal_profiles').select('answers').eq('user_id', cid).maybeSingle(),
       sb.from('client_targets').select('*').eq('client_id', cid).maybeSingle(),
       sb.from('client_menus').select('*').eq('client_id', cid).maybeSingle(),
-      sb.from('meal_plans').select('*').eq('user_id', cid).order('week_start', { ascending: false }).limit(1)
+      sb.from('meal_plans').select('*').eq('user_id', cid).order('week_start', { ascending: false }).limit(4)
     ]);
     var err = q.find(function (x) { return x.error; }); if (err) throw err.error;
     if (!V.content) {
@@ -74,14 +74,24 @@
       G.menuRecipes(V.menu).forEach(function (r) { V.recipe[r.id] = r; });
       Object.keys(V.menu.foods || {}).forEach(function (k) { V.food[k] = V.menu.foods[k]; });
     }
-    V.row = (q[4].data && q[4].data[0]) || null;
+    var pr = pickRows(q[4].data || [], today());
+    V.row = pr.cur; V.next = pr.next;
+  }
+  // săptămâna în curs = ultimul plan început; săptămâna viitoare = următorul plan, dacă antrenorul l-a pregătit deja
+  function pickRows(rows, t) {
+    rows = rows.slice().sort(function (a, b) { return a.week_start < b.week_start ? -1 : 1; });
+    var cur = null, next = null;
+    rows.forEach(function (r) { if (r.week_start <= t) cur = r; });
+    if (!cur) cur = rows[0] || null;
+    if (cur) rows.forEach(function (r) { if (!next && r.week_start > cur.week_start) next = r; });
+    return { cur: cur, next: next };
   }
   function T0() { var t = V.targets; return { kcal: t.kcal, p: t.p, c: t.c, f: t.f }; }
   // aceeași regulă ca aplicația clientului: planul rămâne același; la calorii noi se schimbă doar gramajele
-  async function saveRow(start, plan) {
+  async function saveRow(start, plan, asNext) {
     var r = await sb.from('meal_plans').upsert({ user_id: V.client.id, week_start: start, targets: plan.targets, plan: serialize(plan), updated_at: new Date().toISOString() }, { onConflict: 'user_id,week_start' }).select('*').single();
     if (r.error) throw r.error;
-    V.row = r.data;
+    if (asNext) V.next = r.data; else V.row = r.data;
   }
   // ziua din care începe planul, aleasă de antrenor (client_targets.start_on); în trecut sau gol = de azi
   function startFrom(t) { var s = V.targets && V.targets.start_on; return s && s > t ? s : t; }
@@ -109,12 +119,21 @@
       var r = await sb.from('meal_plans').update({ week_start: d, plan: serialize(np), updated_at: new Date().toISOString() }).eq('id', V.row.id).select('*').single();
       if (r.error) throw (/duplicate|unique/i.test(r.error.message) ? new Error('Există deja un plan mai vechi salvat pe ' + fmtDate(d).replace(/\.$/, '') + '. Alege altă zi.') : r.error);
       V.row = r.data;
+      if (V.next) {
+        var rn = await sb.from('meal_plans').update({ week_start: addDays(d, 7), updated_at: new Date().toISOString() }).eq('id', V.next.id).select('*').single();
+        if (!rn.error) V.next = rn.data;
+      }
     }
     var dn = DAYS[new Date(d + 'T12:00:00Z').getUTCDay()].toLowerCase();
     return 'Gata: planul lui ' + first + ' începe ' + (d === t ? 'de azi' : (d > t ? '' : 'din ') + dn + ', ' + fmtDate(d).replace(/\.$/, '')) + '.' + (reset ? ' Bifele de până acum s-au resetat, pentru că zilele s-au mutat.' : '') + ' Mesele rămân aceleași.';
   }
   async function makePlan(seedN) {
-    var start = startFrom(today()), seed = start + '#' + (seedN || 0), plan;
+    var start = startFrom(today()), plan = buildPlan(seedN, start);
+    await saveRow(start, plan);
+    if (V.next) await putNext(G.rollPlan(hydrate(V.row), null)); // săptămâna viitoare pregătită se mută după planul nou
+  }
+  function buildPlan(seedN, start) {
+    var seed = start + '#' + (seedN || 0), plan;
     if (V.menu) plan = G.menuPlan(V.content, V.menu, T0(), { seed: seed });
     else {
       var a = V.answers;
@@ -123,7 +142,44 @@
       plan = G.generate(V.content, Object.assign({}, a, { exclude: (a.exclude || []).slice(), seed: seed, simple: !!V.targets.simple }), { prepared: V.db, targets: T0(), avoid: avoid });
     }
     plan.seedN = seedN || 0; plan.checked = {}; plan.since = start;
-    await saveRow(start, plan);
+    return plan;
+  }
+  // scrie săptămâna viitoare: același rând dacă există deja (doar se mută și se înlocuiește), altfel unul nou
+  async function putNext(plan) {
+    var st = nextStart();
+    if (!V.next) return saveRow(st, plan, true);
+    var r = await sb.from('meal_plans').update({ week_start: st, targets: plan.targets, plan: serialize(plan), updated_at: new Date().toISOString() }).eq('id', V.next.id).select('*').single();
+    if (r.error) throw r.error;
+    V.next = r.data;
+  }
+  // săptămâna viitoare: aceleași mese (doar fără bife) sau mese noi, fără să atingă săptămâna în curs
+  function nextStart() { return addDays(V.row.week_start, 7); }
+  async function makeNext(mode) {
+    var st = nextStart();
+    if (mode === 'new') { var nw = buildPlan(((V.row.plan && V.row.plan.seedN) || 0) + 1, st); nw.since = st; return putNext(nw); }
+    await putNext(G.rollPlan(hydrate(V.row), sameTargets(V.row.targets, V.targets) ? null : T0()));
+  }
+  // săptămâna viitoare rămâne pe cifrele și meniul de acum
+  async function syncNext() {
+    if (!V.next || !V.row) return;
+    if (((V.next.plan && V.next.plan.menuV) || null) !== G.menuKey(V.menu)) return makeNext('same');
+    if (V.next.week_start !== nextStart()) {
+      var mv = await sb.from('meal_plans').update({ week_start: nextStart(), updated_at: new Date().toISOString() }).eq('id', V.next.id).select('*').single();
+      if (mv.error) throw mv.error;
+      V.next = mv.data;
+    }
+    if (!sameTargets(V.next.targets, V.targets)) {
+      var p = G.retargetPlan(hydrate(V.next), T0());
+      var r = await sb.from('meal_plans').update({ targets: p.targets, plan: serialize(p), updated_at: new Date().toISOString() }).eq('id', V.next.id).select('*').single();
+      if (r.error) throw r.error;
+      V.next = r.data;
+    }
+  }
+  function setView(v) {
+    if (v === V.view || (v === 'next' && !V.next)) return;
+    if (v === 'next') { V.stash = { row: V.row, plan: V.plan }; V.row = V.next; V.plan = hydrate(V.next); V.day = 'shop'; }
+    else { V.next = V.row; V.row = V.stash.row; V.plan = V.stash.plan; V.stash = null; V.day = Math.max(0, Math.min(6, daysBetween(V.row.week_start, today()))); }
+    V.view = v; V.alt = null; V.ask = false;
   }
   // ce trebuie făcut ca planul salvat să fie la zi: '' = nimic
   function needed() {
@@ -190,6 +246,14 @@
     V.flash = '„' + (old.name || old.recipe.name) + '” de ' + dn + ' a fost înlocuită cu „' + nw.recipe.name + '”. ' + V.client.full_name.split(/\s+/)[0] + ' o vede imediat în aplicație.';
     V.alt = null; V.alts = null; V.made = '';
   }
+  function nextHtml(first, NV) {
+    if (NV) return '<div class="pv-new"><p class="small" style="margin:0 0 10px"><b>Refaci săptămâna viitoare?</b> Lista de cumpărături se reface și ea; săptămâna în curs nu se schimbă.</p><div class="row"><button type="button" class="btn btn-ghost btn-sm" data-pv="next-same">Aceleași mese ca acum</button><button type="button" class="btn btn-ghost btn-sm" data-pv="next-new">Mese noi</button></div></div>';
+    if (V.next) return '';
+    var st = nextStart();
+    return '<div class="pv-new"><p class="small" style="margin:0 0 4px"><b>Săptămâna viitoare</b> (de la ' + DAYS[new Date(st + 'T12:00:00Z').getUTCDay()].toLowerCase() + ', ' + fmtDate(st).replace(/\.$/, '') + ')</p>' +
+      '<p class="muted small" style="margin:0 0 10px">Dă-i drumul mai devreme, ca ' + esc(first) + ' să vadă lista de cumpărături și să-și facă cumpărăturile din timp. Săptămâna în curs rămâne neschimbată, cu tot ce a bifat.</p>' +
+      '<div class="row"><button type="button" class="btn btn-sm" data-pv="next-same">Pregătește cu aceleași mese</button><button type="button" class="btn btn-ghost btn-sm" data-pv="next-new">Pregătește cu mese noi</button></div></div>';
+  }
   function render() {
     var el = V.el, first = V.client.full_name.split(/\s+/)[0];
     var h = '<section class="card pv"><div class="pv-head"><h2 style="margin:0">Planul lui ' + esc(first) + '</h2>';
@@ -199,11 +263,13 @@
     if (!V.targets) { el.innerHTML = h + '</div><p class="muted small" style="margin:8px 0 0">Setează caloriile mai sus. Planul se face imediat și îl vezi aici, exact cum îl primește ' + esc(first) + '.</p></section>'; return; }
     var p = V.plan, start = V.row.week_start, t = today();
     h += '<span class="small muted">' + (V.menu ? (V.menu.mode === 'pool' ? 'din alimentele alese de tine' : 'meniul făcut de tine') : 'meniu automat') + ' · săptămâna ' + fmtDate(start) + ' – ' + fmtDate(addDays(start, 6)) + '</span></div>';
-    var since = p.since || start, age = daysBetween(since, t);
-    h += '<p class="muted small" style="margin:6px 0 12px">Exact ce vede ' + esc(first) + ' în aplicație, cu mesele bifate și înlocuirile făcute de el. ' + (age < 0 ? 'Planul începe pe ' + fmtDate(since).replace(/\.$/, '') + '.' : 'Același plan din ' + fmtDate(since) + ' (' + (age < 1 ? 'de azi' : age === 1 ? 'de o zi' : 'de ' + age + ' zile') + ').') + '</p>';
+    var since = p.since || start, age = daysBetween(since, t), NV = V.view === 'next';
+    if (V.next || NV) h += '<div class="mp-seg pv-weeks" role="tablist"><button type="button" data-pvweek="cur" class="' + (NV ? '' : 'is-on') + '">Săptămâna asta</button><button type="button" data-pvweek="next" class="' + (NV ? 'is-on' : '') + '">Săptămâna viitoare · ' + fmtDate(NV ? start : V.next.week_start) + '</button></div>';
+    if (NV) h += '<p class="muted small" style="margin:6px 0 12px">Planul de săptămâna viitoare, de la ' + DAYS[new Date(start + 'T12:00:00Z').getUTCDay()].toLowerCase() + ', ' + fmtDate(start).replace(/\.$/, '') + '. ' + esc(first) + ' îl vede deja în aplicație, cu lista de cumpărături. Săptămâna în curs rămâne neschimbată.</p>';
+    else h += '<p class="muted small" style="margin:6px 0 12px">Exact ce vede ' + esc(first) + ' în aplicație, cu mesele bifate și înlocuirile făcute de el. ' + (age < 0 ? 'Planul începe pe ' + fmtDate(since).replace(/\.$/, '') + '.' : 'Același plan din ' + fmtDate(since) + ' (' + (age < 1 ? 'de azi' : age === 1 ? 'de o zi' : 'de ' + age + ' zile') + ').') + '</p>';
     if (V.made === 'retarget') h += '<div class="mp-banner">Caloriile s-au schimbat: mesele și alimentele au rămas aceleași, doar gramajele s-au potrivit pe ' + p.targets.kcal + ' kcal.</div>';
     if (V.flash) h += '<div class="mp-banner">' + esc(V.flash) + '</div>';
-    h += startHtml();
+    if (!NV) h += startHtml();
     if (V.made === 'new' && V.fresh) h += '<div class="mp-banner">Gata, ' + esc(first) + ' are un plan nou, cu alte mese, pe aceleași calorii.</div>';
     (p.warnings || []).forEach(function (w) { h += '<div class="mp-warn">' + esc(w) + '</div>'; });
     h += '<div class="mp-days" role="tablist">';
@@ -230,7 +296,8 @@
       });
       (d.extra || []).forEach(function (e) { h += '<div class="mp-meal pv-meal is-done"><div class="mp-mhead"><div><div class="mp-slot">În plus</div><h3>' + esc(e.name) + (e.g ? ' · ' + R(e.g) + ' g' : '') + '</h3></div></div>' + nutHtml(e) + '</div>'; });
     }
-    if (V.canEdit) {
+    if (V.canEdit) h += nextHtml(first, NV);
+    if (V.canEdit && !NV) {
       h += '<div class="pv-new">' + (V.ask
         ? '<p class="small" style="margin:0 0 10px"><b>Sigur faci un plan nou?</b> ' + esc(first) + ' primește alte mese pentru toată săptămâna' + (age < 7 ? ', deși planul actual are doar ' + (age < 1 ? 'o zi' : age + ' zile') + '. De obicei merită schimbat după cel puțin o săptămână.' : '.') + ' Caloriile și macro-urile rămân aceleași.</p><div class="row"><button type="button" class="btn btn-sm" data-pv="new">Da, fă un plan nou</button><button type="button" class="btn btn-ghost btn-sm" data-pv="cancel">Renunț</button></div>'
         : '<button type="button" class="btn btn-ghost btn-sm" data-pv="ask">Fă un plan nou, cu alte mese</button><p class="muted small" style="margin:8px 0 0">Doar dacă ți-o cere clientul. Altfel planul rămâne același, iar când schimbi caloriile se ajustează doar gramajele.' + (canSwap() ? ' Pentru o singură masă, folosește „Schimbă doar masa asta” de sub ea.' : '') + '</p>') + '</div>';
@@ -242,11 +309,11 @@
   async function refresh(opts) {
     if (!V) return;
     opts = opts || {};
-    V.state = 'loading'; V.made = ''; V.fresh = false; V.ask = false; V.alt = null; V.alts = null; if (!opts.keepFlash) V.flash = ''; if (!opts.quiet) render();
+    V.state = 'loading'; V.made = ''; V.fresh = false; V.ask = false; V.view = 'cur'; V.stash = null; V.alt = null; V.alts = null; if (!opts.keepFlash) V.flash = ''; if (!opts.quiet) render();
     try {
       await loadAll();
       if (V.answers && V.targets) {
-        if (V.canEdit) V.made = await bringUpToDate();
+        if (V.canEdit) { V.made = await bringUpToDate(); await syncNext(); }
         if (V.row) {
           V.plan = hydrate(V.row);
           if (V.day === null) V.day = Math.max(0, Math.min(6, daysBetween(V.row.week_start, today())));
@@ -281,6 +348,23 @@
         return;
       }
       if (e.target.closest('[data-pv=retry]')) return refresh();
+      var wk = e.target.closest('[data-pvweek]');
+      if (wk) { V.flash = ''; setView(wk.getAttribute('data-pvweek')); return render(); }
+      var nx = e.target.closest('[data-pv=next-same],[data-pv=next-new]');
+      if (nx) {
+        if (V.busy) return; V.busy = true; nx.disabled = true;
+        var mode = nx.getAttribute('data-pv') === 'next-new' ? 'new' : 'same', fn = V.client.full_name.split(/\s+/)[0];
+        (async function () {
+          try {
+            if (V.view === 'next') setView('cur');
+            await makeNext(mode);
+            setView('next');
+            V.flash = 'Gata: săptămâna viitoare e pregătită' + (mode === 'new' ? ', cu mese noi' : ', cu aceleași mese') + '. ' + fn + ' vede de acum lista de cumpărături. Săptămâna în curs n-a fost atinsă.';
+          } catch (err) { V.flash = 'Nu am putut pregăti săptămâna viitoare: ' + App.ro(err); }
+          V.busy = false; render();
+        })();
+        return;
+      }
       var sc = e.target.closest('input[data-pv=simple]');
       if (sc) {
         if (V.busy) { e.preventDefault(); return; }
