@@ -190,3 +190,5 @@
 .mp-wbtns button:first-child { flex: 0 0 48px; font-size: 1.2rem; }
 .mp-wbtns button:disabled { opacity: .4; cursor: default; }
 .mp-werr { margin: 10px 0 0; font-size: .85rem; color: var(--danger); }
+.mp-dayswap { margin: -4px 0 12px; }
+.mp-dayswap.card p { margin: 0 0 8px; }

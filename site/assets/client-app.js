@@ -489,6 +489,36 @@
     catch (e) { L.msg = { t: e && e.message === 'zxing' ? 'Nu am putut încărca cititorul de coduri. Verifică internetul.' : 'Nu am găsit un cod de bare în poză. Fă poza mai de aproape, drept și cu lumină bună, sau scrie cifrele.', err: true }; render(); }
     finally { setTimeout(function () { URL.revokeObjectURL(url); }, 2000); }
   }
+  // „Azi vreau să mănânc ce era luni”: schimbă mesele între două zile (sau le copiază, dacă ziua aceea e deja bifată)
+  function dayMarked(d) { return !!((d.extra && d.extra.length) || d.meals.some(function (m) { return m.status; })); }
+  function dayLabel(i) { var ds = addDays(MP.row.week_start, i); return ds === today() ? 'azi' : dayName(ds).toLowerCase(); }
+  function swapDayHtml(p, di) {
+    if (MP.menu && !POOL()) return ''; // meniul antrenorului e același în fiecare zi
+    var o = MP.open, d = p.days[di];
+    if (!(o && o.t === 'day')) return dayMarked(d) ? '' : '<div class="mp-tools mp-dayswap"><button type="button" data-dayopen="1">Vreau mesele din altă zi</button></div>';
+    var h = '<div class="card mp-box mp-dayswap"><p><b>Ce zi vrei să mănânci ' + esc(dayLabel(di)) + '?</b> Mesele se schimbă între cele două zile, așa că lista de cumpărături rămâne aceeași.</p><div class="mp-opts mp-opts--col">';
+    p.days.forEach(function (x, i) {
+      if (i === di) return;
+      var ds = addDays(MP.row.week_start, i), mk = dayMarked(x);
+      h += '<button type="button" class="mp-opt" data-dayswap="' + i + '"><span>' + esc(dayName(ds)) + ', ' + fmtDate(ds).replace(/ \d{4}$/, '') + (mk ? ' · se copiază' : '') + '</span><small>' + x.meals.map(function (m) { return esc(m.name || m.recipe.name); }).join(' · ') + '</small></button>';
+    });
+    return h + '</div><p class="hint" style="margin:8px 0 0">La zilele deja bifate, mesele doar se copiază și lista de cumpărături se actualizează.</p><div class="mp-tools"><button type="button" class="muted" data-mp="close">Renunță</button></div></div>';
+  }
+  function cloneMeal(m) {
+    var base = m.planItems || m.items;
+    var c = { recipe: m.recipe, slot: m.slot, type: m.type, target: m.target, items: base.map(function (i) { return Object.assign({}, i); }) };
+    ['share', 'name', 'steps', 'cook', 'swaps'].forEach(function (k) { if (m[k]) c[k] = m[k]; });
+    return G.recomputeMeal(c);
+  }
+  function swapDays(a, b) {
+    var p = MP.plan, da = p.days[a], db = p.days[b], from = dayLabel(b), to = dayLabel(a), copy = dayMarked(db);
+    if (dayMarked(da)) return;
+    if (copy) da.meals = db.meals.map(cloneMeal);
+    else { var tmp = da.meals; da.meals = db.meals; db.meals = tmp; }
+    G.refreshPlan(p);
+    MP.flash = copy ? 'Gata: ' + to + ' ai mesele de ' + from + '. Lista de cumpărături s-a actualizat.' : 'Gata: ' + to + ' ai mesele de ' + from + ', iar ' + from + ' pe cele de ' + to + '. Lista de cumpărături rămâne aceeași.';
+    MP.open = null; mpSave();
+  }
   function dayDone(t) { MP.flash = dayFlash(t, MP.plan.targets); MP.open = null; stopCamera(); mpSave(); render(); }
 
   // ---------- apa ----------
@@ -551,6 +581,7 @@
     } else {
       var d = p.days[MP.day];
       h += '<h2 class="mp-dayname">' + dayName(addDays(MP.row.week_start, MP.day)) + '</h2>';
+      h += swapDayHtml(p, MP.day);
       h += todayHtml(d, T);
       h += waterHtml(addDays(MP.row.week_start, MP.day));
       d.meals.forEach(function (m, mi) {
@@ -657,6 +688,9 @@
           MP.open = null; return render();
         }
       }
+      if (t.closest('[data-dayopen]')) { MP.open = { t: 'day' }; return render(); }
+      var dsw = t.closest('[data-dayswap]');
+      if (dsw && typeof MP.day === 'number') { swapDays(MP.day, +dsw.getAttribute('data-dayswap')); window.scrollTo(0, 0); return render(); }
       var wk = t.closest('[data-week]');
       if (wk) { stopCamera(); setView(wk.getAttribute('data-week')); MP.nextSeen = true; window.scrollTo(0, 0); return render(); }
       var dy = t.closest('[data-day]');
